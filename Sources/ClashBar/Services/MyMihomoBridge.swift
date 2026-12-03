@@ -1,0 +1,335 @@
+import Foundation
+import Network
+import UserNotifications
+
+enum MyMihomoBridge {
+    static let daemonID = UUID(uuidString: "00000000-0000-4000-8000-6D796D69686F")!
+    static let daemonName = "mymihomo (Local)"
+
+    static var baseDirectory: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("mymihomo", isDirectory: true)
+    }
+
+    static var configURL: URL {
+        self.baseDirectory.appendingPathComponent("config.yaml")
+    }
+
+    static var mhmURL: URL {
+        self.baseDirectory.appendingPathComponent("mhm")
+    }
+
+    static func mhmPath() -> String? {
+        let path = self.mhmURL.path
+        return FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }
+
+    static func isManagedLocalDaemon(_ target: MachineTarget) -> Bool {
+        if case let .remote(machine) = target {
+            return machine.id == self.daemonID
+        }
+        return false
+    }
+
+    static func discoverLocalExternalMachine() -> RemoteMachine? {
+        guard let text = try? String(contentsOf: self.configURL, encoding: .utf8) else {
+            return nil
+        }
+
+        var host = "127.0.0.1"
+        var port = 9090
+        var secret: String?
+
+        for rawLine in text.split(whereSeparator: \.isNewline) {
+            let line = String(rawLine)
+            if line.first?.isWhitespace == true { continue }
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("#") || trimmed.isEmpty { continue }
+
+            if trimmed.hasPrefix("external-controller:") {
+                let rawValue = trimmed
+                    .dropFirst("external-controller:".count)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                if let colon = rawValue.lastIndex(of: ":") {
+                    let h = String(rawValue[..<colon]).trimmingCharacters(in: .whitespaces)
+                    let pStr = String(rawValue[rawValue.index(after: colon)...])
+                    if !h.isEmpty { host = h }
+                    if let parsedPort = Int(pStr), (1...65535).contains(parsedPort) { port = parsedPort }
+                }
+            } else if trimmed.hasPrefix("secret:") {
+                let rawSecret = trimmed
+                    .dropFirst("secret:".count)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                if !rawSecret.isEmpty {
+                    secret = rawSecret
+                }
+            }
+        }
+
+        return RemoteMachine(
+            id: self.daemonID,
+            name: self.daemonName,
+            host: host,
+            port: port,
+            secret: secret,
+            useHTTPS: false)
+    }
+
+    static func runMhmSysproxy(enabled: Bool) async throws {
+        guard let mhm = self.mhmPath() else {
+            throw SystemProxyServiceError.helperNotBundled
+        }
+        let arg = enabled ? "on" : "off"
+        let (code, stderrText) = try await self.runCommand(executable: mhm, arguments: ["sysproxy", arg])
+        guard code == 0 else {
+            let detail = stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw SystemProxyServiceError.helperOperationFailed(detail.isEmpty ? "mhm sysproxy \(arg) exited \(code)" : detail)
+        }
+    }
+
+    static func readScutilSystemProxy() async -> (enabled: Bool, display: String?) {
+        guard let (code, stdoutText) = try? await self.runCommand(executable: "/usr/sbin/scutil", arguments: ["--proxy"]),
+              code == 0
+        else {
+            return (false, nil)
+        }
+
+        var httpEnabled = false
+        var httpsEnabled = false
+        var socksEnabled = false
+        var host: String?
+        var port: String?
+
+        for rawLine in stdoutText.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("HTTPEnable : 1") { httpEnabled = true }
+            else if line.hasPrefix("HTTPSEnable : 1") { httpsEnabled = true }
+            else if line.hasPrefix("SOCKSEnable : 1") { socksEnabled = true }
+            else if line.hasPrefix("HTTPProxy : ") {
+                host = String(line.dropFirst("HTTPProxy : ".count)).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("HTTPPort : ") {
+                port = String(line.dropFirst("HTTPPort : ".count)).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("SOCKSProxy : "), host == nil {
+                host = String(line.dropFirst("SOCKSProxy : ".count)).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("SOCKSPort : "), port == nil {
+                port = String(line.dropFirst("SOCKSPort : ".count)).trimmingCharacters(in: .whitespaces)
+            }
+        }
+
+        let enabled = httpEnabled || httpsEnabled || socksEnabled
+        let display = (enabled && host != nil && port != nil) ? "\(host!):\(port!)" : nil
+        return (enabled, display)
+    }
+
+    static func resolveLeafNode(groups: [ProxyGroup], groupName: String = "PROXY") -> String? {
+        let lookup = Dictionary(uniqueKeysWithValues: groups.map { ($0.name, $0) })
+        var current = groupName
+        var visited: Set<String> = []
+        while visited.insert(current).inserted,
+              let group = lookup[current],
+              let next = group.now,
+              !next.isEmpty
+        {
+            current = next
+            if lookup[next] == nil {
+                return next
+            }
+        }
+        return current == groupName ? nil : current
+    }
+
+    private static func runCommand(executable: String, arguments: [String]) async throws -> (Int32, String) {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: executable)
+                proc.arguments = arguments
+                let outPipe = Pipe()
+                let errPipe = Pipe()
+                proc.standardOutput = outPipe
+                proc.standardError = errPipe
+                do {
+                    try proc.run()
+                    proc.waitUntilExit()
+                    let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                    let errStr = String(data: errData, encoding: .utf8) ?? ""
+                    continuation.resume(returning: (proc.terminationStatus, errStr))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+}
+
+@MainActor
+final class ExitIPNotificationMonitor {
+    static let shared = ExitIPNotificationMonitor()
+
+    private struct ExitIPSnapshot: Equatable {
+        let ip: String
+        let country: String
+        let city: String
+    }
+
+    private struct IPInfoPayload: Decodable {
+        let ip: String?
+        let country: String?
+        let city: String?
+    }
+
+    private struct IPSBPayload: Decodable {
+        let ip: String?
+        let countryCode: String?
+        let country: String?
+        let city: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case ip
+            case countryCode = "country_code"
+            case country
+            case city
+        }
+    }
+
+    private var started = false
+    private var pathMonitor: NWPathMonitor?
+    private let pathQueue = DispatchQueue(label: "com.solarhell.clashbar.exitip.path", qos: .utility)
+    private var lastObservedLeaf: String?
+    private var lastSnapshot: ExitIPSnapshot?
+    private var debounceTask: Task<Void, Never>?
+    private var hasNotifiedPathBaseline = false
+
+    private init() {}
+
+    func start() {
+        guard !self.started else { return }
+        self.started = true
+
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
+
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                if !self.hasNotifiedPathBaseline {
+                    self.hasNotifiedPathBaseline = true
+                }
+                self.scheduleProbe(delayNanoseconds: 2_000_000_000)
+            }
+        }
+        monitor.start(queue: self.pathQueue)
+        self.pathMonitor = monitor
+        self.scheduleProbe(delayNanoseconds: 1_500_000_000)
+    }
+
+    func observeProxyLeaf(_ leaf: String?) {
+        guard self.started, let leaf, !leaf.isEmpty else { return }
+        if self.lastObservedLeaf == nil {
+            self.lastObservedLeaf = leaf
+            return
+        }
+        guard leaf != self.lastObservedLeaf else { return }
+        self.lastObservedLeaf = leaf
+        self.scheduleProbe(delayNanoseconds: 1_200_000_000)
+    }
+
+    private func scheduleProbe(delayNanoseconds: UInt64) {
+        self.debounceTask?.cancel()
+        self.debounceTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: delayNanoseconds)
+            } catch {
+                return
+            }
+            await self?.checkExitIPNow()
+        }
+    }
+
+    private func checkExitIPNow() async {
+        guard let snapshot = await Self.fetchCurrentExitIP() else { return }
+        defer { self.lastSnapshot = snapshot }
+        guard let previous = self.lastSnapshot, previous.ip != snapshot.ip else { return }
+
+        let loc = [snapshot.country, snapshot.city].filter { !$0.isEmpty }.joined(separator: " ")
+        let locPart = loc.isEmpty ? "" : " (\(loc))"
+        let leafPart = self.lastObservedLeaf.map { " · 节点: \($0)" } ?? ""
+        let body = "\(snapshot.ip)\(locPart)\(leafPart)"
+        await self.sendNotification(title: "mihomo 出口 IP 已变化", body: body)
+    }
+
+    private static func fetchCurrentExitIP() async -> ExitIPSnapshot? {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 10
+        config.connectionProxyDictionary = [
+            "HTTPEnable": 1,
+            "HTTPProxy": "127.0.0.1",
+            "HTTPPort": 7897,
+            "HTTPSEnable": 1,
+            "HTTPSProxy": "127.0.0.1",
+            "HTTPSPort": 7897,
+        ]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        if let url = URL(string: "https://ipinfo.io/json"),
+           let (data, resp) = try? await session.data(from: url),
+           (resp as? HTTPURLResponse)?.statusCode == 200,
+           let parsed = try? JSONDecoder().decode(IPInfoPayload.self, from: data),
+           let ip = parsed.ip, !ip.isEmpty
+        {
+            return ExitIPSnapshot(ip: ip, country: parsed.country ?? "", city: parsed.city ?? "")
+        }
+
+        if let url = URL(string: "https://api.ip.sb/geoip"),
+           let (data, resp) = try? await session.data(from: url),
+           (resp as? HTTPURLResponse)?.statusCode == 200,
+           let parsed = try? JSONDecoder().decode(IPSBPayload.self, from: data),
+           let ip = parsed.ip, !ip.isEmpty
+        {
+            return ExitIPSnapshot(
+                ip: ip,
+                country: parsed.countryCode ?? parsed.country ?? "",
+                city: parsed.city ?? "")
+        }
+
+        return nil
+    }
+
+    private func sendNotification(title: String, body: String) async {
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
+                let content = UNMutableNotificationCenterContent(title: title, body: body)
+                let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+                if (try? await center.add(request)) != nil {
+                    return
+                }
+            }
+        }
+
+        let escapedTitle = title.replacingOccurrences(of: "\"", with: "\\\"")
+        let escapedBody = body.replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "display notification \"\(escapedBody)\" with title \"\(escapedTitle)\""
+        DispatchQueue.global(qos: .utility).async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            proc.arguments = ["-e", script]
+            try? proc.run()
+        }
+    }
+}
+
+private func UNMutableNotificationCenterContent(title: String, body: String) -> UNMutableNotificationContent {
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = body
+    content.sound = .default
+    return content
+}

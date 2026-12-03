@@ -78,6 +78,11 @@ extension AppViewModel {
     }
 
     func applyCurrentSystemProxyExceptionsIfNeeded() async throws {
+        if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget),
+           MyMihomoBridge.mhmPath() != nil
+        {
+            return
+        }
         try await self.systemProxyService.setExceptionsList(self.currentSystemProxyExceptionValues())
     }
 
@@ -145,22 +150,54 @@ extension AppViewModel {
     }
 
     func applySystemProxy(enabled: Bool, host: String, ports: SystemProxyPorts) async throws {
+        if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget),
+           MyMihomoBridge.mhmPath() != nil
+        {
+            try await MyMihomoBridge.runMhmSysproxy(enabled: enabled)
+            return
+        }
         try await self.systemProxyService.apply(enabled: enabled, host: host, ports: ports)
     }
 
     func readSystemProxyEnabledState() async throws -> Bool {
-        try await self.systemProxyService.isEnabled()
+        if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget),
+           MyMihomoBridge.mhmPath() != nil
+        {
+            return await MyMihomoBridge.readScutilSystemProxy().enabled
+        }
+        return try await self.systemProxyService.isEnabled()
     }
 
     func readSystemProxyActiveDisplay() async throws -> String? {
-        try await self.systemProxyService.readActiveDisplay()
+        if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget),
+           MyMihomoBridge.mhmPath() != nil
+        {
+            return await MyMihomoBridge.readScutilSystemProxy().display
+        }
+        return try await self.systemProxyService.readActiveDisplay()
     }
 
     func isSystemProxyConfigured(host: String, ports: SystemProxyPorts) async throws -> Bool {
-        try await self.systemProxyService.isConfigured(host: host, ports: ports)
+        if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget),
+           MyMihomoBridge.mhmPath() != nil
+        {
+            return await MyMihomoBridge.readScutilSystemProxy().enabled
+        }
+        return try await self.systemProxyService.isConfigured(host: host, ports: ports)
     }
 
     func refreshSystemProxyHelperStatus() async {
+        if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget),
+           MyMihomoBridge.mhmPath() != nil
+        {
+            self.applyHelperHealthSnapshot(
+                SystemProxyHelperHealthSnapshot(
+                    helperInstalled: true,
+                    processRunning: true,
+                    failureReason: nil,
+                    rawMessage: nil))
+            return
+        }
         guard self.hasSystemProxyOpenIntent else {
             self.resetSystemProxyObservedState()
             return
@@ -176,6 +213,12 @@ extension AppViewModel {
     func handleApplicationDidBecomeActive() {
         self.refreshLaunchAtLoginStatus()
         self.handleSSIDStrategyAppDidBecomeActive()
+        if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget) {
+            Task { [weak self] in
+                await self?.refreshSystemProxyStatus()
+            }
+            return
+        }
         guard !self.isRemoteTarget, self.hasSystemProxyOpenIntent else { return }
 
         Task { [weak self] in

@@ -57,16 +57,37 @@ extension AppViewModel {
         restartRemoteConfigBackgroundTasksIfNeeded()
         self.ssidStrategyRules = loadPersistedSSIDStrategyRules()
         self.pruneSSIDStrategyRulesIfNeeded()
-        self.remoteMachineStore.resetActiveTarget()
-        if let configPath = self.configService.selectedConfig?.path {
-            _ = self.applyExternalControllerFromSelectedConfigFile(configPath: configPath)
+        let externalDaemon = MyMihomoBridge.discoverLocalExternalMachine()
+        if let externalDaemon {
+            if let existing = self.remoteMachineStore.machines.first(where: { $0.id == externalDaemon.id }) {
+                if existing != externalDaemon {
+                    self.remoteMachineStore.updateMachine(externalDaemon)
+                }
+            } else {
+                self.remoteMachineStore.addMachine(externalDaemon)
+            }
+            self.remoteMachineStore.selectTarget(.remote(externalDaemon))
+            self.controller = externalDaemon.controllerAddress
+            self.controllerSecret = externalDaemon.secret
+            self.externalControllerDisplay = externalDaemon.displayAddress
+            self.localExternalControllerDisplay = externalDaemon.displayAddress
+            self.applyExternalUIConfiguration(hasURL: false, name: nil)
+            self.ensureAPIClient()
+            self.lastSyncedEditableSettings = nil
+            self.preserveLocalSettingsOnNextSync = false
+            ExitIPNotificationMonitor.shared.start()
         } else {
-            self.refreshControllerUIURL()
-        }
-        if let persisted = loadPersistedEditableSettingsSnapshot() {
-            applyEditableSettingsSnapshotToUI(persisted)
-            self.preserveLocalSettingsOnNextSync = true
-            self.pendingAppLaunchOverlaySettings = persisted
+            self.remoteMachineStore.resetActiveTarget()
+            if let configPath = self.configService.selectedConfig?.path {
+                _ = self.applyExternalControllerFromSelectedConfigFile(configPath: configPath)
+            } else {
+                self.refreshControllerUIURL()
+            }
+            if let persisted = loadPersistedEditableSettingsSnapshot() {
+                applyEditableSettingsSnapshotToUI(persisted)
+                self.preserveLocalSettingsOnNextSync = true
+                self.pendingAppLaunchOverlaySettings = persisted
+            }
         }
         let persistedSystemProxyExceptions = loadPersistedSystemProxyExceptions() ?? Self.defaultSystemProxyExceptions
         self.replaceSystemProxyExceptionsDraft(with: persistedSystemProxyExceptions)
@@ -75,9 +96,17 @@ extension AppViewModel {
         self.startupRefreshTask = Task { [weak self] in
             guard let self else { return }
             await self.refreshFromAPI(includeSlowCalls: true)
-            await self.applyPendingAppLaunchSettingsOverlayIfNeeded()
-            self.seedCoreFeatureRecoveryFromPersistedQuitState()
-            if self.hasSystemProxyOpenIntent {
+            if !self.isRemoteTarget {
+                await self.applyPendingAppLaunchSettingsOverlayIfNeeded()
+                self.seedCoreFeatureRecoveryFromPersistedQuitState()
+            }
+            if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget) {
+                self.statusText = (self.apiStatus == .healthy || self.apiStatus == .degraded) ? "Running" : "Stopped"
+                self.startPolling()
+                await self.refreshSystemProxyHelperStatus()
+                await self.refreshSystemProxyStatus()
+                self.didCheckSystemProxyConsistencyOnLaunch = true
+            } else if self.hasSystemProxyOpenIntent {
                 await self.refreshSystemProxyHelperStatus()
                 await self.refreshSystemProxyStatus()
                 await self.ensureSystemProxyConsistencyOnFirstLaunchIfNeeded()

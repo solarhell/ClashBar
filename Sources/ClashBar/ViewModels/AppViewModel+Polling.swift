@@ -192,7 +192,9 @@ extension AppViewModel {
         case .system:
             await self.refreshMediumFrequency()
             guard shouldContinueRefresh() else { return }
-            if !self.isRemoteTarget, self.hasSystemProxyOpenIntent {
+            if (!self.isRemoteTarget && self.hasSystemProxyOpenIntent)
+                || MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget)
+            {
                 await self.refreshSystemProxyStatus()
             }
         }
@@ -457,6 +459,10 @@ extension AppViewModel {
         }
 
         self.proxyGroups = groups
+        if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget) {
+            ExitIPNotificationMonitor.shared.observeProxyLeaf(
+                MyMihomoBridge.resolveLeafNode(groups: groups, groupName: "PROXY"))
+        }
         self.proxyDelaySamples = Self.mergeProxyDelaySamples(
             api: delaySamples,
             previous: self.proxyDelaySamples)
@@ -534,7 +540,9 @@ extension AppViewModel {
     }
 
     func refreshSystemProxyStatus() async {
-        guard self.hasSystemProxyOpenIntent else {
+        guard self.hasSystemProxyOpenIntent
+            || MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget)
+        else {
             self.resetSystemProxyObservedState()
             return
         }

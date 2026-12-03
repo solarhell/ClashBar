@@ -249,6 +249,9 @@ extension AppViewModel {
     }
 
     func preferredTunStack() async -> String? {
+        if self.isManagedMyMihomoDaemon {
+            return nil
+        }
         if !self.isRemoteTarget, let saved = defaults.string(forKey: tunStackKey)?.trimmedNonEmpty {
             return saved
         }

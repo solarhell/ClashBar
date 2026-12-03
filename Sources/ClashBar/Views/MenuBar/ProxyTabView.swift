@@ -443,44 +443,46 @@ struct ProxyTabView: TranslatingView {
         let showManagedTargetAction = localTargetDisplay != managedTargetDisplay
 
         return VStack(spacing: 0) {
-            if self.appViewModel.isRemoteTarget {
-                self.quickRowContent(
-                    title: self.tr("ui.quick.switch_config"),
-                    symbol: "doc.text",
-                    foreground: nativePurple)
-                {
-                    Text(self.tr("ui.machine.remote_readonly"))
-                        .font(.app(size: T.FontSize.caption, weight: .regular))
-                        .lineLimit(1)
-                        .foregroundStyle(nativeTertiaryLabel)
-                }
-            } else {
-                AttachedPopoverMenu(
-                    onWillPresent: {
-                        self.appViewModel.refreshRemoteConfigMenuStates()
-                    },
-                    label: { _ in
-                        self.quickRowContent(
-                            title: self.tr("ui.quick.switch_config"),
-                            symbol: "doc.text",
-                            foreground: nativePurple)
-                        {
-                            HStack(spacing: T.space2) {
-                                Text(self.appViewModel.selectedConfigName)
-                                    .font(.app(size: T.FontSize.caption, weight: .regular))
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .foregroundStyle(nativeSecondaryLabel)
-                                Image(systemName: "chevron.right")
-                                    .font(.app(size: T.FontSize.caption, weight: .medium))
-                                    .foregroundStyle(nativeTertiaryLabel)
+            if !self.appViewModel.isManagedMyMihomoDaemon {
+                if self.appViewModel.isRemoteTarget {
+                    self.quickRowContent(
+                        title: self.tr("ui.quick.switch_config"),
+                        symbol: "doc.text",
+                        foreground: nativePurple)
+                    {
+                        Text(self.tr("ui.machine.remote_readonly"))
+                            .font(.app(size: T.FontSize.caption, weight: .regular))
+                            .lineLimit(1)
+                            .foregroundStyle(nativeTertiaryLabel)
+                    }
+                } else {
+                    AttachedPopoverMenu(
+                        onWillPresent: {
+                            self.appViewModel.refreshRemoteConfigMenuStates()
+                        },
+                        label: { _ in
+                            self.quickRowContent(
+                                title: self.tr("ui.quick.switch_config"),
+                                symbol: "doc.text",
+                                foreground: nativePurple)
+                            {
+                                HStack(spacing: T.space2) {
+                                    Text(self.appViewModel.selectedConfigName)
+                                        .font(.app(size: T.FontSize.caption, weight: .regular))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .foregroundStyle(nativeSecondaryLabel)
+                                    Image(systemName: "chevron.right")
+                                        .font(.app(size: T.FontSize.caption, weight: .medium))
+                                        .foregroundStyle(nativeTertiaryLabel)
+                                }
                             }
-                        }
-                    },
-                    content: { dismiss in
-                        self.configMenuContent(dismiss: dismiss)
-                    })
-                    .buttonStyle(.plain)
+                        },
+                        content: { dismiss in
+                            self.configMenuContent(dismiss: dismiss)
+                        })
+                        .buttonStyle(.plain)
+                }
             }
 
             self.systemProxyQuickToggleRow
@@ -670,6 +672,9 @@ struct ProxyTabView: TranslatingView {
     }
 
     var systemProxyScopeLabel: String? {
+        if self.appViewModel.isManagedMyMihomoDaemon {
+            return nil
+        }
         if self.appViewModel.isSystemProxyUsingRemoteCore {
             return self.tr("ui.machine.remote_label")
         }

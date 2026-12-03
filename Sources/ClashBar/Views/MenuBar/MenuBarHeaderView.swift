@@ -22,7 +22,10 @@ struct MenuBarHeaderView: TranslatingView {
         HStack(alignment: .center, spacing: T.space8) {
             HStack(alignment: .top, spacing: T.space8) {
                 Button {
-                    guard let url = URL(string: "https://github.com/Sitoi/ClashBar") else { return }
+                    let targetURL = self.appViewModel.isManagedMyMihomoDaemon
+                        ? self.appViewModel.appReleaseIndexURL
+                        : URL(string: "https://github.com/Sitoi/ClashBar")
+                    guard let url = targetURL else { return }
                     self.openURL(url)
                 } label: {
                     ZStack {
@@ -83,6 +86,8 @@ struct MenuBarHeaderView: TranslatingView {
                     self.appViewModel.togglePinned()
                 }
 
+                let reloadDisabled = (!self.appViewModel.isManagedMyMihomoDaemon && self.appViewModel.isRemoteTarget)
+                    || !self.appViewModel.isPrimaryCoreActionEnabled
                 self.compactTopIcon(
                     "arrow.clockwise",
                     label: self.appViewModel.primaryCoreActionLabel,
@@ -90,24 +95,26 @@ struct MenuBarHeaderView: TranslatingView {
                 {
                     await self.appViewModel.performPrimaryCoreAction()
                 }
-                .disabled(self.appViewModel.isRemoteTarget || !self.appViewModel.isPrimaryCoreActionEnabled)
-                .opacity((self.appViewModel.isRemoteTarget || !self.appViewModel.isPrimaryCoreActionEnabled) ? 1 * 0.6 :
-                    1)
+                .help(self.appViewModel.primaryCoreActionLabel)
+                .disabled(reloadDisabled)
+                .opacity(reloadDisabled ? 0.6 : 1)
 
-                self.compactTopIcon(
-                    self.appViewModel.isRuntimeRunning ? "stop.circle" : "play.circle",
-                    label: self.appViewModel.isRuntimeRunning ? self.tr("ui.action.stop") : self
-                        .tr("app.primary.start"),
-                    toneOverride: self.appViewModel.isRuntimeRunning ? nativeWarning : nativePositive)
-                {
-                    if self.appViewModel.isRuntimeRunning {
-                        await self.appViewModel.stopCore()
-                    } else {
-                        await self.appViewModel.startCore(trigger: .manual)
+                if !self.appViewModel.isManagedMyMihomoDaemon {
+                    self.compactTopIcon(
+                        self.appViewModel.isRuntimeRunning ? "stop.circle" : "play.circle",
+                        label: self.appViewModel.isRuntimeRunning ? self.tr("ui.action.stop") : self
+                            .tr("app.primary.start"),
+                        toneOverride: self.appViewModel.isRuntimeRunning ? nativeWarning : nativePositive)
+                    {
+                        if self.appViewModel.isRuntimeRunning {
+                            await self.appViewModel.stopCore()
+                        } else {
+                            await self.appViewModel.startCore(trigger: .manual)
+                        }
                     }
+                    .disabled(self.appViewModel.isRemoteTarget || self.appViewModel.isCoreActionProcessing)
+                    .opacity((self.appViewModel.isRemoteTarget || self.appViewModel.isCoreActionProcessing) ? 0.6 : 1)
                 }
-                .disabled(self.appViewModel.isRemoteTarget || self.appViewModel.isCoreActionProcessing)
-                .opacity((self.appViewModel.isRemoteTarget || self.appViewModel.isCoreActionProcessing) ? 0.6 : 1)
 
                 self.compactTopIcon("power", label: self.tr("ui.action.quit"), warning: true) {
                     await self.appViewModel.quitApp()
@@ -129,91 +136,106 @@ struct MenuBarHeaderView: TranslatingView {
         }
     }
 
+    @ViewBuilder
     var headerConnectionControl: some View {
-        AttachedPopoverMenu(
-            expandAnchor: false,
-            onWillPresent: {
-                self.remoteMachineStore.checkAllConnectivity()
-            },
-            label: { _ in
-                HStack(spacing: T.space6) {
-                    if self.isSwitchingMachine {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .frame(width: 10, height: 10)
-                    } else {
-                        Circle()
-                            .fill(self.headerConnectionStatusTint)
-                            .frame(width: 8, height: 8)
+        if self.appViewModel.isManagedMyMihomoDaemon {
+            HStack(spacing: T.space6) {
+                Circle()
+                    .fill(self.headerConnectionStatusTint)
+                    .frame(width: 8, height: 8)
+
+                Text(self.headerConnectionDisplayText)
+                    .font(.app(size: T.FontSize.caption, weight: .semibold))
+                    .foregroundStyle(nativePrimaryLabel)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        } else {
+            AttachedPopoverMenu(
+                expandAnchor: false,
+                onWillPresent: {
+                    self.remoteMachineStore.checkAllConnectivity()
+                },
+                label: { _ in
+                    HStack(spacing: T.space6) {
+                        if self.isSwitchingMachine {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .frame(width: 10, height: 10)
+                        } else {
+                            Circle()
+                                .fill(self.headerConnectionStatusTint)
+                                .frame(width: 8, height: 8)
+                        }
+
+                        Text(self.headerConnectionDisplayText)
+                            .font(.app(size: T.FontSize.caption, weight: .semibold))
+                            .foregroundStyle(nativePrimaryLabel)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(nativeTertiaryLabel)
                     }
-
-                    Text(self.headerConnectionDisplayText)
-                        .font(.app(size: T.FontSize.caption, weight: .semibold))
-                        .foregroundStyle(nativePrimaryLabel)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(nativeTertiaryLabel)
-                }
-                .contentShape(Rectangle())
-            },
-            content: { dismiss in
-                self.headerPopoverSection(self.tr("ui.machine.local_label"))
-                AttachedPopoverMenuItem(
-                    title: self.tr("ui.machine.local"),
-                    leadingSymbol: "desktopcomputer",
-                    leadingTint: self.nativeInfo.opacity(T.Opacity.solid),
-                    selected: self.remoteMachineStore.activeTarget.isLocal,
-                    selectionIndicatorPlacement: .trailing)
-                {
-                    dismiss()
-                    guard !self.remoteMachineStore.activeTarget.isLocal else { return }
-                    self.isSwitchingMachine = true
-                    Task { @MainActor in
-                        await self.appViewModel.switchToMachineTarget(.local)
-                        self.isSwitchingMachine = false
-                    }
-                }
-
-                if !self.remoteMachineStore.machines.isEmpty {
-                    AttachedPopoverMenuDivider()
-                    self.headerPopoverSection(self.tr("ui.machine.remote_label"))
-                }
-
-                ForEach(self.remoteMachineStore.machines) { machine in
-                    let status = self.remoteMachineStore.statusFor(machine.id)
-                    let isSelected = self.remoteMachineStore.activeTargetID == machine.id
+                    .contentShape(Rectangle())
+                },
+                content: { dismiss in
+                    self.headerPopoverSection(self.tr("ui.machine.local_label"))
                     AttachedPopoverMenuItem(
-                        title: machine.name,
-                        leadingSymbol: "network",
-                        leadingTint: self.machineStatusTint(status),
-                        selected: isSelected,
+                        title: self.tr("ui.machine.local"),
+                        leadingSymbol: "desktopcomputer",
+                        leadingTint: self.nativeInfo.opacity(T.Opacity.solid),
+                        selected: self.remoteMachineStore.activeTarget.isLocal,
                         selectionIndicatorPlacement: .trailing)
                     {
                         dismiss()
-                        guard !isSelected else { return }
+                        guard !self.remoteMachineStore.activeTarget.isLocal else { return }
                         self.isSwitchingMachine = true
                         Task { @MainActor in
-                            await self.appViewModel.switchToMachineTarget(.remote(machine))
+                            await self.appViewModel.switchToMachineTarget(.local)
                             self.isSwitchingMachine = false
                         }
                     }
-                    .disabled(!status.isConnected && !isSelected)
-                }
 
-                AttachedPopoverMenuDivider()
-                AttachedPopoverMenuItem(
-                    title: self.tr("ui.machine.manage"),
-                    leadingSymbol: "slider.horizontal.3",
-                    leadingTint: self.nativeSecondaryLabel)
-                {
-                    dismiss()
-                    self.showRemoteMachineManager = true
-                }
-            })
-            .disabled(self.isSwitchingMachine)
+                    if !self.remoteMachineStore.machines.isEmpty {
+                        AttachedPopoverMenuDivider()
+                        self.headerPopoverSection(self.tr("ui.machine.remote_label"))
+                    }
+
+                    ForEach(self.remoteMachineStore.machines) { machine in
+                        let status = self.remoteMachineStore.statusFor(machine.id)
+                        let isSelected = self.remoteMachineStore.activeTargetID == machine.id
+                        AttachedPopoverMenuItem(
+                            title: machine.name,
+                            leadingSymbol: "network",
+                            leadingTint: self.machineStatusTint(status),
+                            selected: isSelected,
+                            selectionIndicatorPlacement: .trailing)
+                        {
+                            dismiss()
+                            guard !isSelected else { return }
+                            self.isSwitchingMachine = true
+                            Task { @MainActor in
+                                await self.appViewModel.switchToMachineTarget(.remote(machine))
+                                self.isSwitchingMachine = false
+                            }
+                        }
+                        .disabled(!status.isConnected && !isSelected)
+                    }
+
+                    AttachedPopoverMenuDivider()
+                    AttachedPopoverMenuItem(
+                        title: self.tr("ui.machine.manage"),
+                        leadingSymbol: "slider.horizontal.3",
+                        leadingTint: self.nativeSecondaryLabel)
+                    {
+                        dismiss()
+                        self.showRemoteMachineManager = true
+                    }
+                })
+                .disabled(self.isSwitchingMachine)
+        }
     }
 
     var headerControllerWarningIcon: some View {
@@ -260,6 +282,9 @@ struct MenuBarHeaderView: TranslatingView {
     }
 
     var headerConnectionStatusTint: Color {
+        if self.appViewModel.isManagedMyMihomoDaemon {
+            return self.statusColor
+        }
         if let status = self.machineSwitcherStatus {
             return self.machineStatusTint(status)
         }

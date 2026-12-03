@@ -113,7 +113,7 @@ private struct AppCommands: Commands {
                 }
             }
             .keyboardShortcut("r", modifiers: [.command, .shift])
-            .disabled(!self.session.isPrimaryCoreActionEnabled || self.session.isRemoteTarget)
+            .disabled(!self.session.isPrimaryCoreActionEnabled || (self.session.isRemoteTarget && !self.session.isManagedMyMihomoDaemon))
 
             Button(self.tr("ui.action.stop")) {
                 Task {

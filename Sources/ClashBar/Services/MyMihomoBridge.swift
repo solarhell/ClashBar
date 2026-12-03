@@ -90,6 +90,35 @@ enum MyMihomoBridge {
         }
     }
 
+    static func runMhmReload() async throws -> String {
+        try await self.runMhm(["reload"])
+    }
+
+    static func runMhmUI() async throws {
+        _ = try await self.runMhm(["ui"])
+    }
+
+    private static func runMhm(_ arguments: [String]) async throws -> String {
+        guard let mhm = self.mhmPath() else {
+            throw NSError(
+                domain: "MyMihomoBridge",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "mhm CLI not found at \(self.mhmURL.path)"])
+        }
+        let (code, stdoutText, stderrText) = try await self.runCommand(executable: mhm, arguments: arguments)
+        let outTrimmed = stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard code == 0 else {
+            let errTrimmed = stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail = errTrimmed.isEmpty ? outTrimmed : errTrimmed
+            let cmdName = arguments.joined(separator: " ")
+            throw NSError(
+                domain: "MyMihomoBridge",
+                code: Int(code),
+                userInfo: [NSLocalizedDescriptionKey: detail.isEmpty ? "mhm \(cmdName) exited \(code)" : detail])
+        }
+        return outTrimmed
+    }
+
     static func readScutilSystemProxy() async -> (enabled: Bool, display: String?) {
         guard let (code, stdoutText, _) = try? await self.runCommand(executable: "/usr/sbin/scutil", arguments: ["--proxy"]),
               code == 0

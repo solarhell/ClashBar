@@ -199,6 +199,13 @@ extension AppViewModel {
     }
 
     func showCoreDirectoryInFinder() {
+        if self.isManagedMyMihomoDaemon {
+            let dir = MyMihomoBridge.baseDirectory
+            if !NSWorkspace.shared.open(dir) {
+                appendLog(level: "error", message: tr("log.core.show_in_finder.failed", dir.path))
+            }
+            return
+        }
         do {
             try workingDirectoryManager.bootstrapDirectories()
             let coreDirectory = try workingDirectoryManager.normalizeAndValidateWithinRoot(

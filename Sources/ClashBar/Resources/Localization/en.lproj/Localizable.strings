@@ -420,3 +420,7 @@
 "app.config.delete.message" = "This will permanently delete the config file. If it is a remote subscription, the subscription metadata will also be removed.";
 "log.config.delete.success" = "Config deleted: %@";
 "log.config.delete.failed" = "Failed to delete config (%@): %@";
+"ui.action.reload_config" = "Reload Config";
+"ui.action.open_mymihomo_directory" = "Open mymihomo Directory";
+"log.mymihomo.reloaded" = "Validated and hot-reloaded mymihomo config";
+"log.mymihomo.reload_failed" = "Failed to hot-reload mymihomo config: %@";

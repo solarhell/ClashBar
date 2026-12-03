@@ -618,6 +618,9 @@ extension AppViewModel {
             if self.apiStatus != .healthy {
                 self.apiStatus = .healthy
             }
+            if self.isManagedMyMihomoDaemon, self.statusText != "Running" {
+                self.statusText = "Running"
+            }
             self.lastAPIRefreshErrorFingerprint = nil
         } catch {
             if self.apiStatus != .degraded {

@@ -163,10 +163,40 @@ extension AppViewModel {
 
     func performPrimaryCoreAction() async {
         guard !isCoreActionProcessing else { return }
+        if self.isManagedMyMihomoDaemon {
+            await self.reloadMyMihomoConfig()
+            return
+        }
         if isRuntimeRunning {
             await self.restartCore()
         } else {
             await self.startCore(trigger: .manual)
+        }
+    }
+
+    func reloadMyMihomoConfig() async {
+        guard !isCoreActionProcessing else { return }
+        self.coreActionState = .restarting
+        defer { self.coreActionState = .idle }
+
+        do {
+            _ = try await MyMihomoBridge.runMhmReload()
+            await self.refreshFromAPI(includeSlowCalls: true)
+            await self.refreshSystemProxyStatus()
+            let message = tr("log.mymihomo.reloaded")
+            self.appendLog(level: "info", message: message)
+            self.statusItemBanner = StatusItemBanner(
+                symbolName: "checkmark.circle.fill",
+                title: tr("ui.action.reload_config"),
+                primaryDetail: message,
+                secondaryDetail: nil)
+        } catch {
+            self.appendLog(level: "error", message: tr("log.mymihomo.reload_failed", error.localizedDescription))
+            self.statusItemBanner = StatusItemBanner(
+                symbolName: "exclamationmark.triangle.fill",
+                title: tr("ui.action.reload_config"),
+                primaryDetail: error.localizedDescription,
+                secondaryDetail: nil)
         }
     }
 

@@ -341,6 +341,9 @@ final class AppViewModel: ObservableObject {
         if self.isCoreActionProcessing {
             return tr("app.primary.processing")
         }
+        if self.isManagedMyMihomoDaemon {
+            return tr("ui.action.reload_config")
+        }
         return self.isRuntimeRunning ? tr("app.primary.restart") : tr("app.primary.start")
     }
 

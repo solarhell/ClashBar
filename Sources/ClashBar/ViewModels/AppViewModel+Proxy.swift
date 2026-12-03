@@ -305,6 +305,16 @@ extension AppViewModel {
     }
 
     func openControllerWebUI() {
+        if self.isManagedMyMihomoDaemon, MyMihomoBridge.mhmPath() != nil {
+            Task { @MainActor [weak self] in
+                do {
+                    try await MyMihomoBridge.runMhmUI()
+                } catch {
+                    self?.appendLog(level: "error", message: error.localizedDescription)
+                }
+            }
+            return
+        }
         guard let url = URL(string: self.controllerUIURL) else { return }
         _ = NSWorkspace.shared.open(url)
     }

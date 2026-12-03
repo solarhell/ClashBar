@@ -314,6 +314,7 @@ struct SystemTabView: TranslatingView {
 
     var body: some View {
         let isRemote = self.appViewModel.isRemoteTarget
+        let isMyMihomo = self.appViewModel.isManagedMyMihomoDaemon
         let proxyPortFields: [(titleKey: String, symbol: String, text: Binding<String>)] = [
             ("ui.settings.port.port", "network", $appViewModel.settingsPort),
             ("ui.settings.port.socks", "wave.3.right", self.$appViewModel.settingsSocksPort),
@@ -337,6 +338,9 @@ struct SystemTabView: TranslatingView {
                     get: { self.appViewModel.autoStartCoreEnabled },
                     set: { self.appViewModel.autoStartCoreEnabled = $0 })),
         ]
+        let displayedLocalOnlyItems = isMyMihomo
+            ? localOnlyItems.filter { $0.id == "launch-at-login" }
+            : localOnlyItems
         let coreToggleItems: [(id: String, title: String, symbol: String, isOn: Binding<Bool>)] = [
             (
                 AppViewModel.EditableCoreSetting.allowLan.id,
@@ -372,11 +376,13 @@ struct SystemTabView: TranslatingView {
         return VStack(alignment: .leading, spacing: T.space6) {
             VStack(spacing: 0) {
                 self.settingsCardHeader(
-                    isRemote ? self.tr("ui.section.local_app_settings") : self.tr("ui.section.basic_settings"),
+                    (isRemote && !isMyMihomo)
+                        ? self.tr("ui.section.local_app_settings")
+                        : self.tr("ui.section.basic_settings"),
                     symbol: "slider.horizontal.3")
-                ForEach(localOnlyItems, id: \.id) { item in
+                ForEach(displayedLocalOnlyItems, id: \.id) { item in
                     self.settingsToggleRow(
-                        isRemote ? "\(item.title) (\(self.tr("ui.machine.local_label")))" : item.title,
+                        (isRemote && !isMyMihomo) ? "\(item.title) (\(self.tr("ui.machine.local_label")))" : item.title,
                         symbol: item.symbol,
                         isOn: item.isOn)
                 }
@@ -415,128 +421,132 @@ struct SystemTabView: TranslatingView {
                     onSelect: { level in
                         Task { await self.appViewModel.applyEditableCoreSetting(.logLevel, to: level.rawValue) }
                     }))
-                Button {
-                    self.isExceptionsExpanded.toggle()
-                } label: {
-                    HStack(spacing: T.space8) {
-                        self.settingsRowLabel(
-                            symbol: "arrowshape.turn.up.right.circle",
-                            title: systemProxyExceptionsTitle)
-                            .layoutPriority(1)
-                        Spacer(minLength: 0)
-                        HStack(spacing: T.space2) {
-                            let count = self.appViewModel.systemProxyExceptions.count
-                            if count > 0 {
-                                Text("\(count)")
-                                    .foregroundStyle(nativeSecondaryLabel)
-                                    .lineLimit(1)
+                if !isMyMihomo {
+                    Button {
+                        self.isExceptionsExpanded.toggle()
+                    } label: {
+                        HStack(spacing: T.space8) {
+                            self.settingsRowLabel(
+                                symbol: "arrowshape.turn.up.right.circle",
+                                title: systemProxyExceptionsTitle)
+                                .layoutPriority(1)
+                            Spacer(minLength: 0)
+                            HStack(spacing: T.space2) {
+                                let count = self.appViewModel.systemProxyExceptions.count
+                                if count > 0 {
+                                    Text("\(count)")
+                                        .foregroundStyle(nativeSecondaryLabel)
+                                        .lineLimit(1)
+                                }
+                                Image(systemName: "chevron.right")
+                                    .font(.app(size: T.FontSize.caption, weight: .semibold))
+                                    .foregroundStyle(nativeTertiaryLabel)
+                                    .rotationEffect(.degrees(self.isExceptionsExpanded ? 90 : 0))
                             }
-                            Image(systemName: "chevron.right")
-                                .font(.app(size: T.FontSize.caption, weight: .semibold))
-                                .foregroundStyle(nativeTertiaryLabel)
-                                .rotationEffect(.degrees(self.isExceptionsExpanded ? 90 : 0))
+                            .font(.app(size: T.FontSize.caption, weight: .medium))
                         }
-                        .font(.app(size: T.FontSize.caption, weight: .medium))
+                        .menuRowPadding(vertical: T.space4)
                     }
-                    .menuRowPadding(vertical: T.space4)
-                }
-                .buttonStyle(.plain)
+                    .buttonStyle(.plain)
 
-                VStack(alignment: .leading, spacing: T.space4) {
-                    Text(self.tr("ui.settings.system_proxy_exceptions_hint"))
-                        .font(.app(size: T.FontSize.caption, weight: .regular))
-                        .foregroundStyle(nativeSecondaryLabel)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if self.appViewModel.systemProxyExceptions.isEmpty {
-                        Text(self.tr("ui.settings.system_proxy_exceptions_empty"))
-                            .font(.app(size: T.FontSize.body, weight: .regular))
+                    VStack(alignment: .leading, spacing: T.space4) {
+                        Text(self.tr("ui.settings.system_proxy_exceptions_hint"))
+                            .font(.app(size: T.FontSize.caption, weight: .regular))
                             .foregroundStyle(nativeSecondaryLabel)
-                    } else {
-                        VStack(alignment: .leading, spacing: T.space4) {
-                            ForEach(self.appViewModel.systemProxyExceptions) { item in
-                                self.systemProxyExceptionRow(item)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if self.appViewModel.systemProxyExceptions.isEmpty {
+                            Text(self.tr("ui.settings.system_proxy_exceptions_empty"))
+                                .font(.app(size: T.FontSize.body, weight: .regular))
+                                .foregroundStyle(nativeSecondaryLabel)
+                        } else {
+                            VStack(alignment: .leading, spacing: T.space4) {
+                                ForEach(self.appViewModel.systemProxyExceptions) { item in
+                                    self.systemProxyExceptionRow(item)
+                                }
                             }
                         }
-                    }
 
-                    HStack(spacing: T.space4) {
-                        TextField(
-                            self.tr("ui.placeholder.system_proxy_exception"),
-                            text: self.$appViewModel.systemProxyNewException)
-                            .textFieldStyle(.roundedBorder)
-                            .controlSize(.small)
-                            .font(.app(size: T.FontSize.body, weight: .regular))
-                            .foregroundStyle(nativePrimaryLabel)
-                            .onSubmit {
+                        HStack(spacing: T.space4) {
+                            TextField(
+                                self.tr("ui.placeholder.system_proxy_exception"),
+                                text: self.$appViewModel.systemProxyNewException)
+                                .textFieldStyle(.roundedBorder)
+                                .controlSize(.small)
+                                .font(.app(size: T.FontSize.body, weight: .regular))
+                                .foregroundStyle(nativePrimaryLabel)
+                                .onSubmit {
+                                    self.appViewModel.addSystemProxyExceptionDraft()
+                                }
+
+                            Button(self.tr("ui.action.add_exception")) {
                                 self.appViewModel.addSystemProxyExceptionDraft()
                             }
-
-                        Button(self.tr("ui.action.add_exception")) {
-                            self.appViewModel.addSystemProxyExceptionDraft()
+                            .appBorderedButtonStyle()
+                            .controlSize(.small)
+                            .disabled(!self.appViewModel.canAddSystemProxyException || self
+                                .isSystemProxyExceptionsSyncing)
                         }
-                        .appBorderedButtonStyle()
-                        .controlSize(.small)
-                        .disabled(!self.appViewModel.canAddSystemProxyException || self
-                            .isSystemProxyExceptionsSyncing)
+
+                        HStack(spacing: T.space4) {
+                            Button {
+                                self.appViewModel.restoreDefaultSystemProxyExceptionsDraft()
+                            } label: {
+                                Label(self.tr("ui.action.restore_defaults"), systemImage: "arrow.counterclockwise")
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            }
+                            .appBorderedButtonStyle()
+                            .controlSize(.small)
+                            .disabled(self.isSystemProxyExceptionsSyncing)
+
+                            Button {
+                                Task { await self.appViewModel.saveSystemProxyExceptions() }
+                            } label: {
+                                Label(self.tr("ui.action.save_exceptions"), systemImage: "checkmark.circle")
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            }
+                            .appBorderedButtonStyle()
+                            .controlSize(.small)
+                            .disabled(self.isSystemProxyExceptionsSyncing)
+                        }
                     }
-
-                    HStack(spacing: T.space4) {
-                        Button {
-                            self.appViewModel.restoreDefaultSystemProxyExceptionsDraft()
-                        } label: {
-                            Label(self.tr("ui.action.restore_defaults"), systemImage: "arrow.counterclockwise")
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                        .appBorderedButtonStyle()
-                        .controlSize(.small)
-                        .disabled(self.isSystemProxyExceptionsSyncing)
-
-                        Button {
-                            Task { await self.appViewModel.saveSystemProxyExceptions() }
-                        } label: {
-                            Label(self.tr("ui.action.save_exceptions"), systemImage: "checkmark.circle")
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                        .appBorderedButtonStyle()
-                        .controlSize(.small)
-                        .disabled(self.isSystemProxyExceptionsSyncing)
-                    }
+                    .menuRowPadding(vertical: T.space4)
+                    .frame(maxHeight: self.isExceptionsExpanded ? .infinity : 0, alignment: .top)
+                    .clipped()
+                    .opacity(self.isExceptionsExpanded ? 1 : 0)
                 }
-                .menuRowPadding(vertical: T.space4)
-                .frame(maxHeight: self.isExceptionsExpanded ? .infinity : 0, alignment: .top)
-                .clipped()
-                .opacity(self.isExceptionsExpanded ? 1 : 0)
             }
             .animation(.spring(response: 0.30, dampingFraction: 0.80), value: self.isExceptionsExpanded)
 
-            VStack(spacing: 0) {
-                self.settingsCardHeader(
-                    isRemote ? self.tr("ui.section.core_settings_remote") : self.tr("ui.section.core_settings"),
-                    symbol: "gearshape.2")
-                ForEach(coreToggleItems, id: \.id) { item in
-                    self.settingsToggleRow(
-                        item.title,
-                        symbol: item.symbol,
-                        isOn: item.isOn,
-                        isDisabled: self.appViewModel.isCoreSettingSyncing)
-                }
-            }
-
-            VStack(spacing: 0) {
-                self.settingsCardHeader(
-                    self.tr("ui.section.proxy_ports"),
-                    symbol: "point.3.connected.trianglepath.dotted")
-
-                VStack(alignment: .leading, spacing: T.space4) {
-                    ForEach(proxyPortFields, id: \.titleKey) { item in
-                        self.settingsPortFieldRow(
-                            self.tr(item.titleKey),
+            if !isMyMihomo {
+                VStack(spacing: 0) {
+                    self.settingsCardHeader(
+                        isRemote ? self.tr("ui.section.core_settings_remote") : self.tr("ui.section.core_settings"),
+                        symbol: "gearshape.2")
+                    ForEach(coreToggleItems, id: \.id) { item in
+                        self.settingsToggleRow(
+                            item.title,
                             symbol: item.symbol,
-                            text: item.text)
+                            isOn: item.isOn,
+                            isDisabled: self.appViewModel.isCoreSettingSyncing)
                     }
                 }
-                .menuRowPadding(vertical: T.space4)
+
+                VStack(spacing: 0) {
+                    self.settingsCardHeader(
+                        self.tr("ui.section.proxy_ports"),
+                        symbol: "point.3.connected.trianglepath.dotted")
+
+                    VStack(alignment: .leading, spacing: T.space4) {
+                        ForEach(proxyPortFields, id: \.titleKey) { item in
+                            self.settingsPortFieldRow(
+                                self.tr(item.titleKey),
+                                symbol: item.symbol,
+                                text: item.text)
+                        }
+                    }
+                    .menuRowPadding(vertical: T.space4)
+                }
             }
 
             VStack(spacing: 0) {
@@ -582,7 +592,11 @@ struct SystemTabView: TranslatingView {
                         Button {
                             self.appViewModel.showCoreDirectoryInFinder()
                         } label: {
-                            Label(self.tr("ui.action.open_core_directory"), systemImage: "folder")
+                            Label(
+                                isMyMihomo
+                                    ? self.tr("ui.action.open_mymihomo_directory")
+                                    : self.tr("ui.action.open_core_directory"),
+                                systemImage: "folder")
                                 .frame(maxWidth: .infinity, alignment: .center)
                         }
                         .appBorderedButtonStyle()

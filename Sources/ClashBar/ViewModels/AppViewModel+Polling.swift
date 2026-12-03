@@ -183,6 +183,9 @@ extension AppViewModel {
             if proxyProvidersDetail.isEmpty || ruleItems.isEmpty {
                 await refreshProvidersAndRules()
             }
+            if MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget) {
+                await self.refreshSystemProxyStatus()
+            }
         case .rules:
             await refreshProvidersAndRules()
         case .connections:
@@ -354,13 +357,13 @@ extension AppViewModel {
         switch activeMenuTab {
         case .proxy:
             await refreshProvidersAndRules()
-            if !self.isRemoteTarget {
+            if !self.isRemoteTarget || MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget) {
                 await self.refreshSystemProxyStatus()
             }
         case .rules:
             await refreshProvidersAndRules()
         case .system:
-            if !self.isRemoteTarget {
+            if !self.isRemoteTarget || MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget) {
                 await self.refreshSystemProxyStatus()
             }
         case .connections, .logs:
@@ -555,7 +558,9 @@ extension AppViewModel {
             } else {
                 systemProxyActiveDisplay = nil
             }
-            await self.refreshSystemProxyExceptionsFromSystemIfPossible()
+            if !MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget) {
+                await self.refreshSystemProxyExceptionsFromSystemIfPossible()
+            }
             await self.refreshSystemProxyHelperRuntimeSnapshot()
             self.systemProxyHelperFailureReason = nil
             self.systemProxyHelperFailureMessage = nil

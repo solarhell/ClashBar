@@ -81,15 +81,17 @@ enum MyMihomoBridge {
             throw SystemProxyServiceError.helperNotBundled
         }
         let arg = enabled ? "on" : "off"
-        let (code, stderrText) = try await self.runCommand(executable: mhm, arguments: ["sysproxy", arg])
+        let (code, stdoutText, stderrText) = try await self.runCommand(executable: mhm, arguments: ["sysproxy", arg])
         guard code == 0 else {
-            let detail = stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let errDetail = stderrText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let outDetail = stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail = errDetail.isEmpty ? outDetail : errDetail
             throw SystemProxyServiceError.helperOperationFailed(detail.isEmpty ? "mhm sysproxy \(arg) exited \(code)" : detail)
         }
     }
 
     static func readScutilSystemProxy() async -> (enabled: Bool, display: String?) {
-        guard let (code, stdoutText) = try? await self.runCommand(executable: "/usr/sbin/scutil", arguments: ["--proxy"]),
+        guard let (code, stdoutText, _) = try? await self.runCommand(executable: "/usr/sbin/scutil", arguments: ["--proxy"]),
               code == 0
         else {
             return (false, nil)
@@ -139,7 +141,10 @@ enum MyMihomoBridge {
         return current == groupName ? nil : current
     }
 
-    private static func runCommand(executable: String, arguments: [String]) async throws -> (Int32, String) {
+    private static func runCommand(
+        executable: String,
+        arguments: [String]) async throws -> (code: Int32, stdout: String, stderr: String)
+    {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 let proc = Process()
@@ -151,10 +156,19 @@ enum MyMihomoBridge {
                 proc.standardError = errPipe
                 do {
                     try proc.run()
+                    let group = DispatchGroup()
+                    nonisolated(unsafe) var errData = Data()
+                    group.enter()
+                    DispatchQueue.global(qos: .utility).async {
+                        errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                        group.leave()
+                    }
+                    let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                    group.wait()
                     proc.waitUntilExit()
-                    let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                    let outStr = String(data: outData, encoding: .utf8) ?? ""
                     let errStr = String(data: errData, encoding: .utf8) ?? ""
-                    continuation.resume(returning: (proc.terminationStatus, errStr))
+                    continuation.resume(returning: (proc.terminationStatus, outStr, errStr))
                 } catch {
                     continuation.resume(throwing: error)
                 }

@@ -2,7 +2,12 @@ import Foundation
 
 @MainActor
 extension AppViewModel {
+    var isManagedMyMihomoDaemon: Bool {
+        MyMihomoBridge.isManagedLocalDaemon(self.remoteMachineStore.activeTarget)
+    }
+
     func upgradeCore() async {
+        guard !self.isManagedMyMihomoDaemon else { return }
         guard !self.isCoreUpgradeInFlight else { return }
 
         self.coreUpgradeFeedbackClearTask?.cancel()
@@ -251,7 +256,10 @@ extension AppViewModel {
     }
 
     var appReleaseIndexURL: URL? {
-        URL(string: "https://github.com/Sitoi/ClashBar/releases")
+        if self.isManagedMyMihomoDaemon {
+            return URL(string: "https://github.com/solarhell/ClashBar/tree/mymihomo")
+        }
+        return URL(string: "https://github.com/Sitoi/ClashBar/releases")
     }
 
     func refreshLatestAppRelease() async {

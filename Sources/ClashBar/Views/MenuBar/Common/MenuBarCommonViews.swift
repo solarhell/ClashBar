@@ -62,7 +62,9 @@ extension MenuBarRootView {
                         url: mihomoRepositoryURL,
                         iconSystemName: mihomoSymbol)
 
-                    self.footerCoreUpgradeControl
+                    if !self.appViewModel.isManagedMyMihomoDaemon {
+                        self.footerCoreUpgradeControl
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .layoutPriority(1)
@@ -202,7 +204,42 @@ extension MenuBarRootView {
 
     @ViewBuilder
     var footerVersionInfo: some View {
-        if let update = self.appViewModel.availableAppUpdate {
+        if self.appViewModel.isManagedMyMihomoDaemon {
+            if let update = self.appViewModel.availableAppUpdate {
+                let helpText = tr(
+                    "ui.footer.fork_upstream_help",
+                    self.appViewModel.currentAppVersionText,
+                    update.displayVersion)
+                Link(destination: update.releaseURL) {
+                    self.footerVersionBadge(
+                        text: tr("ui.footer.fork_upstream_available", update.displayVersion),
+                        symbol: "arrow.triangle.branch",
+                        tint: self.nativeWarning.opacity(T.Opacity.solid),
+                        emphasized: true)
+                }
+                .buttonStyle(.plain)
+                .help(helpText)
+                .accessibilityLabel(helpText)
+            } else if let releaseIndexURL = self.appViewModel.appReleaseIndexURL {
+                let helpText = tr("ui.footer.fork_version_help", self.appViewModel.currentAppVersionText)
+                Link(destination: releaseIndexURL) {
+                    self.footerVersionBadge(
+                        text: tr("ui.footer.fork_version", self.appViewModel.currentAppVersionText),
+                        symbol: nil,
+                        tint: self.nativeSecondaryLabel,
+                        emphasized: false)
+                }
+                .buttonStyle(.plain)
+                .help(helpText)
+                .accessibilityLabel(helpText)
+            } else {
+                self.footerVersionBadge(
+                    text: tr("ui.footer.fork_version", self.appViewModel.currentAppVersionText),
+                    symbol: nil,
+                    tint: self.nativeSecondaryLabel,
+                    emphasized: false)
+            }
+        } else if let update = self.appViewModel.availableAppUpdate {
             Link(destination: update.releaseURL) {
                 self.footerVersionBadge(
                     text: tr("ui.footer.version", update.displayVersion),

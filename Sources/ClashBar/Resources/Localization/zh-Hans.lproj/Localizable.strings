@@ -201,6 +201,10 @@
 "ui.footer.version" = "v%@";
 "ui.footer.version_update_help" = "查看 v%@ 版本说明";
 "ui.footer.version_update_accessibility" = "当前版本 v%@，可更新到 v%@。";
+"ui.footer.fork_version" = "v%@-mhm";
+"ui.footer.fork_version_help" = "ClashBar mymihomo 定制版 v%@（由 solarhell/ClashBar 维护，点击打开 fork 仓库）";
+"ui.footer.fork_upstream_available" = "上游 v%@";
+"ui.footer.fork_upstream_help" = "当前为 mymihomo 定制版（v%@），上游已发布 v%@。请同步 upstream 到 solarhell/ClashBar 的 mymihomo 分支并重新编译，勿直接安装官方 DMG。点击查看上游更新日志。";
 "ui.footer.core_upgrade.running" = "更新中...";
 "ui.footer.core_upgrade.success" = "已更新";
 "ui.footer.core_upgrade.latest" = "已是最新";

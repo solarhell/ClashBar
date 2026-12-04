@@ -121,12 +121,79 @@ enum MyMihomoBridge {
     }
 
     static func readScutilSystemProxy() async -> (enabled: Bool, display: String?) {
+        if let dict = SCDynamicStoreCopyProxies(nil) as? [String: Any] {
+            return self.parseProxySettingsDictionary(dict)
+        }
         guard let (code, stdoutText, _) = try? await self.runCommand(executable: "/usr/sbin/scutil", arguments: ["--proxy"]),
               code == 0
         else {
             return (false, nil)
         }
         return self.parseScutilProxyOutput(stdoutText)
+    }
+
+    static func parseProxySettingsDictionary(_ dict: [String: Any]) -> (enabled: Bool, display: String?) {
+        if let top = self.extractEnabledProxyDisplay(from: dict, scope: nil) {
+            return (true, top)
+        }
+        if let scoped = dict["__SCOPED__"] as? [String: [String: Any]] {
+            for iface in scoped.keys.sorted() {
+                if let subDict = scoped[iface],
+                   let hit = self.extractEnabledProxyDisplay(from: subDict, scope: iface)
+                {
+                    return (true, hit)
+                }
+            }
+        }
+        if let supplemental = dict["__SUPPLEMENTAL__"] as? [[String: Any]] {
+            for subDict in supplemental {
+                let domain = (subDict["__MATCH_DOMAIN__"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let hit = self.extractEnabledProxyDisplay(from: subDict, scope: domain) {
+                    return (true, hit)
+                }
+            }
+        }
+        return (false, nil)
+    }
+
+    private static func extractEnabledProxyDisplay(from dict: [String: Any], scope: String?) -> String? {
+        func boolFlag(_ key: String) -> Bool {
+            (dict[key] as? Int ?? (dict[key] as? NSNumber)?.intValue ?? 0) == 1
+        }
+        func strVal(_ key: String) -> String? {
+            let v = (dict[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return (v?.isEmpty == false) ? v : nil
+        }
+        func portVal(_ key: String) -> String? {
+            if let num = dict[key] as? Int, num > 0 { return String(num) }
+            if let num = (dict[key] as? NSNumber)?.intValue, num > 0 { return String(num) }
+            return strVal(key)
+        }
+
+        let httpOn = boolFlag("HTTPEnable")
+        let httpsOn = boolFlag("HTTPSEnable")
+        let socksOn = boolFlag("SOCKSEnable")
+        let pacOn = boolFlag("ProxyAutoConfigEnable")
+        guard httpOn || httpsOn || socksOn || pacOn else { return nil }
+
+        let suffix = scope.flatMap { $0.isEmpty ? nil : " (\($0))" } ?? ""
+        if httpOn || httpsOn || socksOn {
+            let host = (httpOn ? strVal("HTTPProxy") : nil)
+                ?? (httpsOn ? strVal("HTTPSProxy") : nil)
+                ?? (socksOn ? strVal("SOCKSProxy") : nil)
+                ?? strVal("HTTPProxy") ?? strVal("HTTPSProxy") ?? strVal("SOCKSProxy")
+            let port = (httpOn ? portVal("HTTPPort") : nil)
+                ?? (httpsOn ? portVal("HTTPSPort") : nil)
+                ?? (socksOn ? portVal("SOCKSPort") : nil)
+                ?? portVal("HTTPPort") ?? portVal("HTTPSPort") ?? portVal("SOCKSPort")
+            if let host, let port {
+                return "\(host):\(port)\(suffix)"
+            }
+            return suffix.isEmpty ? nil : suffix.trimmingCharacters(in: .whitespaces)
+        }
+        let pacURL = strVal("ProxyAutoConfigURLString")
+        let base = pacURL.map { "PAC (\($0))" } ?? "PAC"
+        return "\(base)\(suffix)"
     }
 
     static func parseScutilProxyOutput(_ stdoutText: String) -> (enabled: Bool, display: String?) {

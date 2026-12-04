@@ -424,3 +424,11 @@
 "ui.action.open_mymihomo_directory" = "Open mymihomo Directory";
 "log.mymihomo.reloaded" = "Validated and hot-reloaded mymihomo config";
 "log.mymihomo.reload_failed" = "Failed to hot-reload mymihomo config: %@";
+"ui.system_proxy.tun_managed_label" = "Managed by TUN";
+"ui.system_proxy.blocked_by_tun_hint" = "TUN mode is active. Disable TUN before enabling System Proxy.";
+"ui.system_proxy.tun_conflict_label" = "Conflicts with TUN";
+"ui.system_proxy.tun_conflict_help" = "System Proxy is enabled while TUN mode is active. Click the toggle to turn it off.";
+"log.system_proxy.blocked_by_tun" = "Blocked enabling System Proxy while TUN mode is active";
+"log.system_proxy.tun_conflict_detected" = "Detected System Proxy enabled (%@) while TUN mode is active";
+"notification.system_proxy.tun_conflict.title" = "System Proxy Conflicts with TUN";
+"notification.system_proxy.tun_conflict.body" = "TUN is active, but System Proxy was enabled (%@). Turn it off in ClashBar or run 'mhm sysproxy off'.";

@@ -424,3 +424,11 @@
 "ui.action.open_mymihomo_directory" = "打开 mymihomo 目录";
 "log.mymihomo.reloaded" = "已校验并热重载 mymihomo 配置";
 "log.mymihomo.reload_failed" = "热重载 mymihomo 配置失败：%@";
+"ui.system_proxy.tun_managed_label" = "TUN 已接管";
+"ui.system_proxy.blocked_by_tun_hint" = "TUN 模式已接管全部流量，请先关闭 TUN 再开启系统代理";
+"ui.system_proxy.tun_conflict_label" = "与 TUN 冲突";
+"ui.system_proxy.tun_conflict_help" = "检测到系统代理处于开启状态，与 TUN 模式冲突，请点击右侧开关关闭。";
+"log.system_proxy.blocked_by_tun" = "TUN 模式已开启，已阻止开启系统代理";
+"log.system_proxy.tun_conflict_detected" = "检测到系统代理已开启（%@），与当前 TUN 模式冲突";
+"notification.system_proxy.tun_conflict.title" = "检测到系统代理与 TUN 冲突";
+"notification.system_proxy.tun_conflict.body" = "当前 TUN 已接管流量，但系统代理被外部开启（%@），请在 ClashBar 或运行 mhm sysproxy off 关闭。";

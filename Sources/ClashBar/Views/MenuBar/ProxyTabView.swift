@@ -571,6 +571,15 @@ struct ProxyTabView: TranslatingView {
     }
 
     var systemProxyRowDetailText: String? {
+        if self.appViewModel.isSystemProxyConflictingWithTun {
+            if let display = self.appViewModel.systemProxyActiveDisplay?.trimmedNonEmpty {
+                return "\(self.tr("ui.system_proxy.tun_conflict_label")) · \(display)"
+            }
+            return self.tr("ui.system_proxy.tun_conflict_label")
+        }
+        if self.appViewModel.isSystemProxyBlockedByTun {
+            return self.tr("ui.system_proxy.tun_managed_label")
+        }
         if let failureHint = self.systemProxyInlineFailureText {
             return failureHint
         }
@@ -615,7 +624,7 @@ struct ProxyTabView: TranslatingView {
     }
 
     var systemProxyRowDetailColor: Color {
-        if self.systemProxyInlineFailureText != nil {
+        if self.appViewModel.isSystemProxyConflictingWithTun || self.systemProxyInlineFailureText != nil {
             return nativeWarning.opacity(T.Opacity.solid)
         }
         return nativeSecondaryLabel
@@ -637,6 +646,12 @@ struct ProxyTabView: TranslatingView {
                         .foregroundStyle(nativeWarning.opacity(T.Opacity.solid))
                         .help(self.tr("ui.system_proxy.remote_target_warning"))
                         .accessibilityLabel(self.tr("ui.system_proxy.remote_target_warning"))
+                } else if self.appViewModel.isSystemProxyConflictingWithTun {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.app(size: T.FontSize.caption, weight: .semibold))
+                        .foregroundStyle(nativeWarning.opacity(T.Opacity.solid))
+                        .help(self.tr("ui.system_proxy.tun_conflict_help"))
+                        .accessibilityLabel(self.tr("ui.system_proxy.tun_conflict_help"))
                 }
             }
 
@@ -658,12 +673,23 @@ struct ProxyTabView: TranslatingView {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .disabled(self.proxyStore.isProxySyncing)
+                .disabled(self.proxyStore.isProxySyncing || self.appViewModel.isSystemProxyBlockedByTun)
+                .help(self.systemProxyToggleHelpText)
                 .frame(width: 50, alignment: .trailing)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, T.space4)
         .padding(.vertical, T.space2)
+    }
+
+    var systemProxyToggleHelpText: String {
+        if self.appViewModel.isSystemProxyConflictingWithTun {
+            return self.tr("ui.system_proxy.tun_conflict_help")
+        }
+        if self.appViewModel.isSystemProxyBlockedByTun {
+            return self.tr("ui.system_proxy.blocked_by_tun_hint")
+        }
+        return self.tr("ui.quick.system_proxy")
     }
 
     var systemProxyInlineFailureText: String? {

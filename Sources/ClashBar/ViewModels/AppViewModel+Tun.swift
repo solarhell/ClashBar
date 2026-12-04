@@ -37,6 +37,9 @@ extension AppViewModel {
                 appendLog(
                     level: "info",
                     message: tr("log.tun.toggled", enabled ? tr("log.tun.enabled") : tr("log.tun.disabled")))
+                if actualState {
+                    await self.disableSystemProxyIfNeededForTun()
+                }
             } else {
                 appendLog(
                     level: "error",
@@ -97,6 +100,7 @@ extension AppViewModel {
                     defaults.set(stack, forKey: tunStackKey)
                 }
                 appendLog(level: "info", message: tr("log.tun.stack_changed", stack))
+                await self.disableSystemProxyIfNeededForTun()
             } else {
                 appendLog(
                     level: "error",

@@ -28,7 +28,37 @@ extension AppViewModel {
         }
     }
 
+    var isSystemProxyBlockedByTun: Bool {
+        self.isManagedMyMihomoDaemon && self.isTunEnabled && !self.isSystemProxyEnabled
+    }
+
+    var isSystemProxyConflictingWithTun: Bool {
+        self.isManagedMyMihomoDaemon && self.isTunEnabled && self.isSystemProxyEnabled
+    }
+
+    var isSystemProxyToggleDisabled: Bool {
+        self.isProxySyncing || self.isSystemProxyBlockedByTun
+    }
+
+    func disableSystemProxyIfNeededForTun() async {
+        guard self.isManagedMyMihomoDaemon else { return }
+        let scutilEnabled = await MyMihomoBridge.readScutilSystemProxy().enabled
+        if scutilEnabled || self.isSystemProxyEnabled {
+            await self.toggleSystemProxy(false)
+        }
+    }
+
     func toggleSystemProxy(_ enabled: Bool) async {
+        if enabled, self.isManagedMyMihomoDaemon, self.isTunEnabled {
+            appendLog(level: "warning", message: tr("log.system_proxy.blocked_by_tun"))
+            self.statusItemBanner = StatusItemBanner(
+                symbolName: "exclamationmark.shield.fill",
+                title: tr("ui.quick.system_proxy"),
+                primaryDetail: tr("ui.system_proxy.blocked_by_tun_hint"),
+                secondaryDetail: nil)
+            return
+        }
+
         isProxySyncing = true
         self.systemProxyEnableIntentInFlight = enabled
         self.clearSystemProxyOpenFailureHint()
@@ -58,6 +88,7 @@ extension AppViewModel {
             } else {
                 self.resetSystemProxyObservedState()
             }
+            self.evaluateSystemProxyTunConflictNotification()
             let state = enabled ? tr("log.system_proxy.enabled") : tr("log.system_proxy.disabled")
             appendLog(level: "info", message: tr("log.system_proxy.toggled", state))
         } catch {

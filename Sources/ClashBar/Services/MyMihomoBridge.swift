@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import SystemConfiguration
 import UserNotifications
 
 enum MyMihomoBridge {
@@ -125,32 +126,83 @@ enum MyMihomoBridge {
         else {
             return (false, nil)
         }
+        return self.parseScutilProxyOutput(stdoutText)
+    }
 
+    static func parseScutilProxyOutput(_ stdoutText: String) -> (enabled: Bool, display: String?) {
         var httpEnabled = false
         var httpsEnabled = false
         var socksEnabled = false
-        var host: String?
-        var port: String?
+        var pacEnabled = false
+        var httpHost: String?
+        var httpPort: String?
+        var httpsHost: String?
+        var httpsPort: String?
+        var socksHost: String?
+        var socksPort: String?
+        var pacURL: String?
 
         for rawLine in stdoutText.split(whereSeparator: \.isNewline) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("HTTPEnable : 1") { httpEnabled = true }
             else if line.hasPrefix("HTTPSEnable : 1") { httpsEnabled = true }
             else if line.hasPrefix("SOCKSEnable : 1") { socksEnabled = true }
+            else if line.hasPrefix("ProxyAutoConfigEnable : 1") { pacEnabled = true }
             else if line.hasPrefix("HTTPProxy : ") {
-                host = String(line.dropFirst("HTTPProxy : ".count)).trimmingCharacters(in: .whitespaces)
+                httpHost = String(line.dropFirst("HTTPProxy : ".count)).trimmingCharacters(in: .whitespaces)
             } else if line.hasPrefix("HTTPPort : ") {
-                port = String(line.dropFirst("HTTPPort : ".count)).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix("SOCKSProxy : "), host == nil {
-                host = String(line.dropFirst("SOCKSProxy : ".count)).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix("SOCKSPort : "), port == nil {
-                port = String(line.dropFirst("SOCKSPort : ".count)).trimmingCharacters(in: .whitespaces)
+                httpPort = String(line.dropFirst("HTTPPort : ".count)).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("HTTPSProxy : ") {
+                httpsHost = String(line.dropFirst("HTTPSProxy : ".count)).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("HTTPSPort : ") {
+                httpsPort = String(line.dropFirst("HTTPSPort : ".count)).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("SOCKSProxy : ") {
+                socksHost = String(line.dropFirst("SOCKSProxy : ".count)).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("SOCKSPort : ") {
+                socksPort = String(line.dropFirst("SOCKSPort : ".count)).trimmingCharacters(in: .whitespaces)
+            } else if line.hasPrefix("ProxyAutoConfigURLString : ") {
+                pacURL = String(line.dropFirst("ProxyAutoConfigURLString : ".count)).trimmingCharacters(in: .whitespaces)
             }
         }
 
-        let enabled = httpEnabled || httpsEnabled || socksEnabled
-        let display = (enabled && host != nil && port != nil) ? "\(host!):\(port!)" : nil
-        return (enabled, display)
+        let explicitEnabled = httpEnabled || httpsEnabled || socksEnabled
+        if explicitEnabled {
+            let host = (httpEnabled ? httpHost : nil) ?? (httpsEnabled ? httpsHost : nil) ?? (socksEnabled ? socksHost : nil)
+                ?? httpHost ?? httpsHost ?? socksHost
+            let port = (httpEnabled ? httpPort : nil) ?? (httpsEnabled ? httpsPort : nil) ?? (socksEnabled ? socksPort : nil)
+                ?? httpPort ?? httpsPort ?? socksPort
+            let display = (host != nil && port != nil) ? "\(host!):\(port!)" : nil
+            return (true, display)
+        }
+        if pacEnabled {
+            let display = (pacURL?.isEmpty == false) ? "PAC (\(pacURL!))" : "PAC"
+            return (true, display)
+        }
+        return (false, nil)
+    }
+
+    static func postLocalNotification(title: String, body: String) async {
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
+                let content = UNMutableNotificationCenterContent(title: title, body: body)
+                let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+                if (try? await center.add(request)) != nil {
+                    return
+                }
+            }
+        }
+
+        let escapedTitle = title.replacingOccurrences(of: "\"", with: "\\\"")
+        let escapedBody = body.replacingOccurrences(of: "\"", with: "\\\"")
+        let script = "display notification \"\(escapedBody)\" with title \"\(escapedTitle)\""
+        DispatchQueue.global(qos: .utility).async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            proc.arguments = ["-e", script]
+            try? proc.run()
+        }
     }
 
     static func resolveLeafNode(groups: [ProxyGroup], groupName: String = "PROXY") -> String? {
@@ -345,26 +397,61 @@ final class ExitIPNotificationMonitor {
     }
 
     private func sendNotification(title: String, body: String) async {
-        if Bundle.main.bundleURL.pathExtension == "app" {
-            let center = UNUserNotificationCenter.current()
-            let settings = await center.notificationSettings()
-            if settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional {
-                let content = UNMutableNotificationCenterContent(title: title, body: body)
-                let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-                if (try? await center.add(request)) != nil {
-                    return
+        await MyMihomoBridge.postLocalNotification(title: title, body: body)
+    }
+}
+
+@MainActor
+final class SystemProxyChangeMonitor {
+    static let shared = SystemProxyChangeMonitor()
+
+    private var started = false
+    private var store: SCDynamicStore?
+    private let queue = DispatchQueue(label: "com.solarhell.clashbar.sysproxy.store", qos: .utility)
+    private var debounceTask: Task<Void, Never>?
+    private var onChange: (@MainActor () -> Void)?
+
+    private init() {}
+
+    func start(onChange: @escaping @MainActor () -> Void) {
+        self.onChange = onChange
+        guard !self.started else { return }
+        self.started = true
+
+        var context = SCDynamicStoreContext(
+            version: 0,
+            info: nil,
+            retain: nil,
+            release: nil,
+            copyDescription: nil)
+        guard let store = SCDynamicStoreCreate(
+            nil,
+            "com.solarhell.clashbar.sysproxy" as CFString,
+            { _, _, _ in
+                Task { @MainActor in
+                    SystemProxyChangeMonitor.shared.scheduleChangeCallback()
                 }
-            }
+            },
+            &context)
+        else {
+            return
         }
 
-        let escapedTitle = title.replacingOccurrences(of: "\"", with: "\\\"")
-        let escapedBody = body.replacingOccurrences(of: "\"", with: "\\\"")
-        let script = "display notification \"\(escapedBody)\" with title \"\(escapedTitle)\""
-        DispatchQueue.global(qos: .utility).async {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            proc.arguments = ["-e", script]
-            try? proc.run()
+        let keys = ["State:/Network/Global/Proxies"] as CFArray
+        SCDynamicStoreSetNotificationKeys(store, keys, nil)
+        SCDynamicStoreSetDispatchQueue(store, self.queue)
+        self.store = store
+    }
+
+    private func scheduleChangeCallback() {
+        self.debounceTask?.cancel()
+        self.debounceTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 250_000_000)
+            } catch {
+                return
+            }
+            self?.onChange?()
         }
     }
 }

@@ -147,6 +147,7 @@ final class AppViewModel: ObservableObject {
     @Published var systemProxyHelperInstalled: Bool?
     @Published var systemProxyHelperProcessRunning: Bool?
     @Published var systemProxyActiveDisplay: String?
+    var lastNotifiedSystemProxyTunConflictSignature: String?
     @Published var systemProxyOpenFailureHint: String?
     @Published var systemProxyExceptions: [EditableSystemProxyException] = []
     @Published var systemProxyNewException: String = ""

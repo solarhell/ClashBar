@@ -88,7 +88,6 @@ extension AppViewModel {
             } else {
                 self.resetSystemProxyObservedState()
             }
-            self.evaluateSystemProxyTunConflictNotification()
             let state = enabled ? tr("log.system_proxy.enabled") : tr("log.system_proxy.disabled")
             appendLog(level: "info", message: tr("log.system_proxy.toggled", state))
         } catch {

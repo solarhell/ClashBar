@@ -564,33 +564,9 @@ extension AppViewModel {
             await self.refreshSystemProxyHelperRuntimeSnapshot()
             self.systemProxyHelperFailureReason = nil
             self.systemProxyHelperFailureMessage = nil
-            self.evaluateSystemProxyTunConflictNotification()
         } catch {
             appendLog(level: "error", message: tr("log.system_proxy.read_failed", systemProxyErrorMessage(error)))
             await self.refreshSystemProxyHelperStatus()
-        }
-    }
-
-    func handleExternalSystemProxyChange() async {
-        guard self.isManagedMyMihomoDaemon else { return }
-        await self.refreshTunStatusFromRuntimeConfig()
-        await self.refreshSystemProxyStatus()
-    }
-
-    func evaluateSystemProxyTunConflictNotification() {
-        if self.isManagedMyMihomoDaemon, self.isTunEnabled, self.isSystemProxyEnabled {
-            let target = self.systemProxyActiveDisplay?.trimmedNonEmpty ?? "macOS"
-            if self.lastNotifiedSystemProxyTunConflictSignature != target {
-                self.lastNotifiedSystemProxyTunConflictSignature = target
-                appendLog(level: "warning", message: tr("log.system_proxy.tun_conflict_detected", target))
-                let title = self.tr("notification.system_proxy.tun_conflict.title")
-                let body = self.tr("notification.system_proxy.tun_conflict.body", target)
-                Task {
-                    await MyMihomoBridge.postLocalNotification(title: title, body: body)
-                }
-            }
-        } else {
-            self.lastNotifiedSystemProxyTunConflictSignature = nil
         }
     }
 

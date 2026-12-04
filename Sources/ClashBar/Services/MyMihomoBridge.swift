@@ -468,61 +468,6 @@ final class ExitIPNotificationMonitor {
     }
 }
 
-@MainActor
-final class SystemProxyChangeMonitor {
-    static let shared = SystemProxyChangeMonitor()
-
-    private var started = false
-    private var store: SCDynamicStore?
-    private let queue = DispatchQueue(label: "com.solarhell.clashbar.sysproxy.store", qos: .utility)
-    private var debounceTask: Task<Void, Never>?
-    private var onChange: (@MainActor () -> Void)?
-
-    private init() {}
-
-    func start(onChange: @escaping @MainActor () -> Void) {
-        self.onChange = onChange
-        guard !self.started else { return }
-        self.started = true
-
-        var context = SCDynamicStoreContext(
-            version: 0,
-            info: nil,
-            retain: nil,
-            release: nil,
-            copyDescription: nil)
-        guard let store = SCDynamicStoreCreate(
-            nil,
-            "com.solarhell.clashbar.sysproxy" as CFString,
-            { _, _, _ in
-                Task { @MainActor in
-                    SystemProxyChangeMonitor.shared.scheduleChangeCallback()
-                }
-            },
-            &context)
-        else {
-            return
-        }
-
-        let keys = ["State:/Network/Global/Proxies"] as CFArray
-        SCDynamicStoreSetNotificationKeys(store, keys, nil)
-        SCDynamicStoreSetDispatchQueue(store, self.queue)
-        self.store = store
-    }
-
-    private func scheduleChangeCallback() {
-        self.debounceTask?.cancel()
-        self.debounceTask = Task { [weak self] in
-            do {
-                try await Task.sleep(nanoseconds: 250_000_000)
-            } catch {
-                return
-            }
-            self?.onChange?()
-        }
-    }
-}
-
 private func UNMutableNotificationCenterContent(title: String, body: String) -> UNMutableNotificationContent {
     let content = UNMutableNotificationContent()
     content.title = title

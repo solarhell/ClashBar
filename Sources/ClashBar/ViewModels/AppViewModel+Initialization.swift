@@ -76,11 +76,6 @@ extension AppViewModel {
             self.lastSyncedEditableSettings = nil
             self.preserveLocalSettingsOnNextSync = false
             ExitIPNotificationMonitor.shared.start()
-            SystemProxyChangeMonitor.shared.start { [weak self] in
-                Task { @MainActor in
-                    await self?.handleExternalSystemProxyChange()
-                }
-            }
         } else {
             self.remoteMachineStore.resetActiveTarget()
             if let configPath = self.configService.selectedConfig?.path {
